@@ -140,7 +140,7 @@ a.btn{text-decoration:none;display:inline-block}
       <details>
         <summary>Faster loading (optional token)</summary>
         <div class="field"><label class="label" for="token">Discogs personal token</label><input id="token" type="password" autocomplete="off" placeholder="From discogs.com/settings/developers"></div>
-        <p class="hint">Raises the Discogs limit from 25 to 60 requests a minute. It stays in this browser only.</p>
+        <p class="hint">Not needed: the station reads public collections for you. Add your own token only to use your own Discogs rate limit. It stays in this browser only.</p>
       </details>
       <div class="field"><div class="label">Up next</div><ol class="list" id="next"><li class="empty" style="display:block">Nothing queued yet</li></ol></div>
       <div class="field"><div class="label">Recently played</div><ol class="list" id="hist"><li class="empty" style="display:block">Nothing played yet</li></ol></div>
@@ -167,13 +167,17 @@ $('announcer').value = store.get('cfm:announcer') || 'few';
 
 /* ---------- Discogs API with client-side throttle ---------- */
 let nextSlot = 0;
+const RELAY = 'https://usefulworks.studio/api/discogs';
 async function api(path){
-  const gap = S.token ? 1100 : 2600;
+  // Discogs now requires authentication to read collections. Without a
+  // personal token, requests go through the Useful Works read-only relay,
+  // which holds the studio's token on the server.
+  const gap = 1100;
   const now = Date.now();
   const at = Math.max(now, nextSlot);
   nextSlot = at + gap;
   if (at > now) await sleep(at - now);
-  let url = 'https://api.discogs.com' + path;
+  let url = (S.token ? 'https://api.discogs.com' : RELAY) + path;
   if (S.token) url += (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(S.token);
   const r = await fetch(url, { headers: { 'Accept': 'application/vnd.discogs.v2.discogs+json' } });
   if (r.status === 429){ setStatus('Discogs rate limit hit, waiting a minute'); await sleep(60000); return api(path); }
@@ -444,7 +448,9 @@ async function load(){
     topUp();
   } catch (e) {
     if (e.status === 404) setStatus('No Discogs user with that name');
-    else if (e.status === 401 || e.status === 403) setStatus('That collection is private');
+    else if (e.status === 403) setStatus('That collection is private');
+    else if (e.status === 401) setStatus(S.token ? 'Discogs did not accept that token' : 'Station off air. Try again shortly');
+    else if (e.status === 503) setStatus('Station off air. Try again shortly');
     else setStatus('Couldn’t reach Discogs. Open this page from a web address, not a file');
   } finally { $('loadBtn').disabled = false; }
 }
